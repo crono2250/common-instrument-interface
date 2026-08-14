@@ -185,7 +185,7 @@ void start_ethernet() {
     emac_config.smi_gpio.mdc_num = GPIO_NUM_23;
     emac_config.smi_gpio.mdio_num = GPIO_NUM_18;
     emac_config.clock_config.rmii.clock_mode = EMAC_CLK_EXT_IN;
-    emac_config.clock_config.rmii.clock_gpio = EMAC_CLK_IN_GPIO_0;
+    emac_config.clock_config.rmii.clock_gpio = EMAC_CLK_IN_GPIO;
 
     esp_eth_mac_t *mac = esp_eth_mac_new_esp32(&emac_config, &mac_config);
     esp_eth_phy_t *phy = esp_eth_phy_new_ksz80xx(&phy_config);
@@ -213,7 +213,7 @@ extern "C" void app_main() {
 
     uart_config_t uart{.baud_rate = 115200, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE,
                        .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-                       .rx_flow_ctrl_thresh = 0, .source_clk = UART_SCLK_DEFAULT};
+                       .rx_flow_ctrl_thresh = 0, .source_clk = UART_SCLK_DEFAULT, .flags = 0};
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 0, 0, nullptr, 0));
     ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &uart));
     xTaskCreate(uart_task, "scpi_usb", 4096, nullptr, 5, nullptr);
