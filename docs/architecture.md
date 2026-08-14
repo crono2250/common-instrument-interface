@@ -3,13 +3,16 @@
 ```text
 PC/VISA or application
   ├─ Ethernet: DHCP → TCP/5025 ─┐
-  └─ USB CDC: USB-UART → UART0 ─┼─ line framing ─ ScpiEngine ─ Device adapter ─ GPIO/ADC/DAC/product logic
+  ├─ VXI-11: Port Mapper → Core ─┤
+  └─ USB CDC: USB-UART → UART0 ─┼─ framing ─ ScpiEngine ─ Device adapter ─ GPIO/ADC/DAC/product logic
                                 └─ shared mutex
 
 Ethernet management: HTTP/80 identification + mDNS (_scpi-raw._tcp, _lxi._tcp)
 ```
 
 `ScpiEngine`はESP-IDFから独立したC++17コードです。製品固有処理は`Device`インタフェースへ閉じ込め、EthernetとUSBは同じインスタンスを排他実行します。これにより、将来の製品ではGPIO割当やADC/DACドライバだけを差し替えられます。
+
+`RpcDispatcher`もsocketおよびESP-IDFから分離しています。ONC RPC/XDRのdecode、Port Mapper、VXI-11 procedure、TCP record framingをホスト上でバイナリ回帰試験し、ESP32側はTCP/UDP socketとdispatcherの接続だけを担当します。
 
 ## LXI適合範囲
 
@@ -18,10 +21,11 @@ Ethernet management: HTTP/80 identification + mDNS (_scpi-raw._tcp, _lxi._tcp)
 - DHCPによるIPv4設定
 - Web識別ページ
 - mDNSによるSCPI raw socketとLXIサービス広告
+- VXI-11 CoreによるVISA `INSTR` resource接続
 - IEEE 488.2共通コマンドの一部（`*IDN?`, `*CLS`, `*OPC?`）
 - SCPIエラー照会
 
-正式なLXI認証を目指す製品では、採用するLXI仕様版とDevice Specificationを固定し、LAN Configuration Initialize、VXI-11/HiSLIP、必須Web項目、識別LED、セキュリティ、IPv6、イベント機能、LXI Conformance Test Suiteを追加・検証してください。
+正式なLXI認証を目指す製品では、採用するLXI仕様版とDevice Specificationを固定し、LAN Configuration Initialize、HiSLIP、必須Web項目、識別LED、セキュリティ、IPv6、SRQ callback、イベント機能、LXI Conformance Test Suiteを追加・検証してください。
 
 ## 製品化時の拡張点
 

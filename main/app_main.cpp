@@ -1,8 +1,10 @@
 #include "instrument.hpp"
+#include "vxi11.hpp"
 
 #include <array>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -135,12 +137,101 @@ void tcp_server_task(void *) {
     }
 }
 
+struct RpcClientContext {
+    int socket_fd;
+    vxi11::Service service;
+};
+
+struct RpcServerConfig {
+    uint16_t port;
+    vxi11::Service service;
+    const char *task_name;
+};
+
+bool send_all(int socket_fd, const std::vector<uint8_t> &data) {
+    size_t sent = 0;
+    while (sent < data.size()) {
+        const int result = send(socket_fd, data.data() + sent, data.size() - sent, 0);
+        if (result <= 0) return false;
+        sent += static_cast<size_t>(result);
+    }
+    return true;
+}
+
+void rpc_client_task(void *arg) {
+    auto *context = static_cast<RpcClientContext *>(arg);
+    const int socket_fd = context->socket_fd;
+    const auto service = context->service;
+    delete context;
+    vxi11::RpcDispatcher dispatcher(service, execute_locked);
+    vxi11::RpcRecordStream stream;
+    uint8_t buffer[512];
+    bool connected = true;
+    while (connected) {
+        const int received = recv(socket_fd, buffer, sizeof(buffer), 0);
+        if (received <= 0 || !stream.feed(buffer, static_cast<size_t>(received))) break;
+        std::vector<uint8_t> call;
+        while (stream.pop(call)) {
+            const auto response = vxi11::frame_record(dispatcher.dispatch(call));
+            if (!send_all(socket_fd, response)) { connected = false; break; }
+        }
+    }
+    shutdown(socket_fd, SHUT_RDWR);
+    close(socket_fd);
+    vTaskDelete(nullptr);
+}
+
+void rpc_server_task(void *arg) {
+    const auto *config = static_cast<const RpcServerConfig *>(arg);
+    const int server = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    int reuse = 1;
+    setsockopt(server, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(config->port);
+    address.sin_addr.s_addr = htonl(INADDR_ANY);
+    ESP_ERROR_CHECK(bind(server, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0 ? ESP_OK : ESP_FAIL);
+    ESP_ERROR_CHECK(listen(server, 4) == 0 ? ESP_OK : ESP_FAIL);
+    while (true) {
+        const int client = accept(server, nullptr, nullptr);
+        if (client < 0) continue;
+        auto *context = new RpcClientContext{client, config->service};
+        if (xTaskCreate(rpc_client_task, config->task_name, 8192, context, 5, nullptr) != pdPASS) {
+            close(client);
+            delete context;
+        }
+    }
+}
+
+void portmap_udp_task(void *) {
+    const int socket_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(vxi11::PORTMAP_PORT);
+    address.sin_addr.s_addr = htonl(INADDR_ANY);
+    ESP_ERROR_CHECK(bind(socket_fd, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0 ? ESP_OK : ESP_FAIL);
+    vxi11::RpcDispatcher dispatcher(vxi11::Service::PortMapper);
+    uint8_t buffer[512];
+    while (true) {
+        sockaddr_storage source{};
+        socklen_t source_length = sizeof(source);
+        const int received = recvfrom(socket_fd, buffer, sizeof(buffer), 0,
+                                      reinterpret_cast<sockaddr *>(&source), &source_length);
+        if (received <= 0) continue;
+        const std::vector<uint8_t> call(buffer, buffer + received);
+        const auto response = dispatcher.dispatch(call);
+        sendto(socket_fd, response.data(), response.size(), 0,
+               reinterpret_cast<sockaddr *>(&source), source_length);
+    }
+}
+
 esp_err_t identification_handler(httpd_req_t *request) {
     static constexpr char PAGE[] =
         "<!doctype html><html><head><meta charset=utf-8><title>CII ESP32</title></head>"
         "<body><h1>Common Instrument Interface</h1><dl>"
         "<dt>Manufacturer</dt><dd>OpenAI reference implementation</dd>"
         "<dt>Model</dt><dd>CII-ESP32</dd><dt>SCPI endpoint</dt><dd>TCP port 5025</dd>"
+        "<dt>VXI-11</dt><dd>ONC RPC Port Mapper TCP/UDP 111</dd>"
         "<dt>Transport</dt><dd>Ethernet and USB-UART CDC</dd></dl>"
         "<p>LXI-compatible development baseline; not LXI certified.</p></body></html>";
     httpd_resp_set_type(request, "text/html; charset=utf-8");
@@ -163,9 +254,17 @@ void got_ip(void *, esp_event_base_t, int32_t, void *) {
     mdns_hostname_set("cii-esp32");
     mdns_instance_name_set("Common Instrument Interface");
     mdns_service_add("CII SCPI", "_scpi-raw", "_tcp", SCPI_PORT, nullptr, 0);
+    mdns_service_add("CII VXI-11", "_vxi-11", "_tcp", vxi11::CORE_PORT, nullptr, 0);
     mdns_service_add("CII LXI", "_lxi", "_tcp", 80, nullptr, 0);
     start_http();
     xTaskCreate(tcp_server_task, "scpi_tcp", 4096, nullptr, 5, nullptr);
+    static const RpcServerConfig portmap_config{vxi11::PORTMAP_PORT, vxi11::Service::PortMapper, "portmap_client"};
+    static const RpcServerConfig core_config{vxi11::CORE_PORT, vxi11::Service::Core, "vxi11_client"};
+    static const RpcServerConfig async_config{vxi11::ASYNC_PORT, vxi11::Service::Async, "vxi11_abort"};
+    xTaskCreate(rpc_server_task, "portmap_tcp", 4096, const_cast<RpcServerConfig *>(&portmap_config), 5, nullptr);
+    xTaskCreate(portmap_udp_task, "portmap_udp", 4096, nullptr, 5, nullptr);
+    xTaskCreate(rpc_server_task, "vxi11_core", 4096, const_cast<RpcServerConfig *>(&core_config), 5, nullptr);
+    xTaskCreate(rpc_server_task, "vxi11_async", 4096, const_cast<RpcServerConfig *>(&async_config), 5, nullptr);
 }
 
 void start_ethernet() {
@@ -218,5 +317,5 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &uart));
     xTaskCreate(uart_task, "scpi_usb", 4096, nullptr, 5, nullptr);
     start_ethernet();
-    ESP_LOGI(TAG, "SCPI ready on Ethernet TCP/5025 and UART0 USB bridge");
+    ESP_LOGI(TAG, "SCPI ready on TCP/5025, VXI-11, and UART0 USB bridge");
 }
