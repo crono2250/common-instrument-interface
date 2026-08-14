@@ -38,7 +38,9 @@ jobs:
           idf.py build
       - name: Package and hash programming images
         shell: bash
-        run: cmake -DBUILD_DIR="$GITHUB_WORKSPACE/build" -DOUTPUT_DIR="$GITHUB_WORKSPACE/artifacts/esp32" -DRELEASE_ID="$GITHUB_SHA" -P scripts/package_firmware.cmake
+        run: |
+          . "$IDF_PATH/export.sh"
+          cmake -DBUILD_DIR="$GITHUB_WORKSPACE/build" -DOUTPUT_DIR="$GITHUB_WORKSPACE/artifacts/esp32" -DRELEASE_ID="$GITHUB_SHA" -P scripts/package_firmware.cmake
       - name: Upload ESP32 programming images
         uses: actions/upload-artifact@v7
         with:
