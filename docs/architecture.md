@@ -1,0 +1,32 @@
+# アーキテクチャ
+
+```text
+PC/VISA or application
+  ├─ Ethernet: DHCP → TCP/5025 ─┐
+  └─ USB CDC: USB-UART → UART0 ─┼─ line framing ─ ScpiEngine ─ Device adapter ─ GPIO/ADC/DAC/product logic
+                                └─ shared mutex
+
+Ethernet management: HTTP/80 identification + mDNS (_scpi-raw._tcp, _lxi._tcp)
+```
+
+`ScpiEngine`はESP-IDFから独立したC++17コードです。製品固有処理は`Device`インタフェースへ閉じ込め、EthernetとUSBは同じインスタンスを排他実行します。これにより、将来の製品ではGPIO割当やADC/DACドライバだけを差し替えられます。
+
+## LXI適合範囲
+
+この初版はPC接続の共通化に必要な最小サービスを実装します。
+
+- DHCPによるIPv4設定
+- Web識別ページ
+- mDNSによるSCPI raw socketとLXIサービス広告
+- IEEE 488.2共通コマンドの一部（`*IDN?`, `*CLS`, `*OPC?`）
+- SCPIエラー照会
+
+正式なLXI認証を目指す製品では、採用するLXI仕様版とDevice Specificationを固定し、LAN Configuration Initialize、VXI-11/HiSLIP、必須Web項目、識別LED、セキュリティ、IPv6、イベント機能、LXI Conformance Test Suiteを追加・検証してください。
+
+## 製品化時の拡張点
+
+1. NVSにhostname、静的IPv4、製造者、model、serial、firmware revisionを保存する。
+2. `Esp32Device`を製品固有クラスへ置換し、入出力レンジ、校正、単位、保護処理を実装する。
+3. SCPI status byte、event/status register、操作完了同期とコマンドキューを実装する。
+4. 認証、ファームウェア署名、secure boot、flash encryptionを製品リスクに応じて有効化する。
+5. mDNSだけに依存しないVISA互換プロトコルを追加する。

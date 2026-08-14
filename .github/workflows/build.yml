@@ -1,0 +1,46 @@
+name: Build and Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host-side SCPI regression
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Configure
+        run: cmake -S tests -B build-host -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build-host --parallel
+      - name: Test
+        run: ctest --test-dir build-host --output-on-failure
+
+  firmware:
+    name: ESP32 firmware and programming artifacts
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.1
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build ESP-IDF firmware
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32
+          idf.py build
+      - name: Package and hash programming images
+        shell: bash
+        run: cmake -DBUILD_DIR="$GITHUB_WORKSPACE/build" -DOUTPUT_DIR="$GITHUB_WORKSPACE/artifacts/esp32" -DRELEASE_ID="$GITHUB_SHA" -P scripts/package_firmware.cmake
+      - name: Upload ESP32 programming images
+        uses: actions/upload-artifact@v7
+        with:
+          name: esp32-programming-images-${{ github.sha }}
+          if-no-files-found: error
+          path: artifacts/esp32/

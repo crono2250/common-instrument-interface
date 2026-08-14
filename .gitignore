@@ -1,0 +1,8 @@
+/build/
+/build-host/
+/artifacts/
+/sdkconfig
+/managed_components/
+.vscode/
+*.pyc
+__pycache__/
