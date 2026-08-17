@@ -47,6 +47,12 @@ with rm.open_resource("TCPIP0::cii-esp32.local::inst0::INSTR") as instrument:
     print(instrument.query("*IDN?"))
 ```
 
+NI-VISAまたはKeysight VISAを使う反復可能な相互運用試験:
+
+```sh
+python scripts/visa_smoke.py --resource "TCPIP0::cii-esp32.local::inst0::INSTR"
+```
+
 USB CDC/COM（Python + pyserial）:
 
 ```python
@@ -58,4 +64,4 @@ with serial.Serial("COM3", 115200, timeout=1) as port:
     print(port.readline().decode().strip())
 ```
 
-詳細は[ハードウェア構成](docs/hardware.md)、[SCPIコマンド](docs/scpi-command-reference.md)、[VXI-11](docs/vxi11.md)、[アーキテクチャ](docs/architecture.md)を参照してください。
+詳細は[ハードウェア構成](docs/hardware.md)、[SCPIコマンド](docs/scpi-command-reference.md)、[VXI-11](docs/vxi11.md)、[アーキテクチャ](docs/architecture.md)、[LXI 1.6.2適合ギャップ](docs/lxi-compliance-matrix.md)、[検証計画](docs/lxi-verification-plan.md)を参照してください。

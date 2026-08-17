@@ -16,6 +16,8 @@ Ethernet management: HTTP/80 identification + mDNS (_scpi-raw._tcp, _lxi._tcp)
 
 ## LXI適合範囲
 
+製品化の設計基準はLXI Device Specification 2023 Revision 1.6.2です。現行実装は規格適合前の開発ベースラインであり、LXI適合または認証済みとは表明しません。詳細な状態と実装順序は[LXI 1.6.2適合ギャップマトリクス](lxi-compliance-matrix.md)を参照してください。
+
 この初版はPC接続の共通化に必要な最小サービスを実装します。
 
 - DHCPによるIPv4設定
@@ -25,7 +27,7 @@ Ethernet management: HTTP/80 identification + mDNS (_scpi-raw._tcp, _lxi._tcp)
 - IEEE 488.2共通コマンドの一部（`*IDN?`, `*CLS`, `*OPC?`）
 - SCPIエラー照会
 
-正式なLXI認証を目指す製品では、採用するLXI仕様版とDevice Specificationを固定し、LAN Configuration Initialize、HiSLIP、必須Web項目、識別LED、セキュリティ、IPv6、SRQ callback、イベント機能、LXI Conformance Test Suiteを追加・検証してください。
+正式なLXI認証を目指す製品では、LAN Configuration Initialize、HTTPS、必須Web/API項目、識別LED、IPv4設定、mDNS TXT record、IVI driverを追加し、宣言するExtended Functionを個別に適合させます。LXI 1.6の正式試験は最新Conformance Policyに従ってTSEP Kerberosまたは認定test houseで実施します。
 
 ## 製品化時の拡張点
 
